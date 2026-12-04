@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Virtual Theremin v1.1</title>
+<title>Virtual Theremin v1.2</title>
 <style>
   :root {
     --g: #6dff3a;          /* acid green */
@@ -83,7 +83,7 @@
 </head>
 <body>
 <header>
-  <h1>VIRTUAL THEREMIN<span class="ver">v1.1</span></h1>
+  <h1>VIRTUAL THEREMIN<span class="ver">v1.2</span></h1>
   <div class="modes">
     <button id="mPointer">Mouse / Pen</button>
     <button id="mCamera">Camera</button>
@@ -177,10 +177,18 @@
 
     <fieldset>
       <legend>SOUND</legend>
-      <div class="row"><span>Waveform</span><select data-k="wave">
-        <option value="classic">Theremin (classic)</option><option value="bright">Theremin (bright)</option>
-        <option value="sine">Pure sine</option><option value="triangle">Triangle</option>
-        <option value="sawtooth">Sawtooth</option><option value="square">Square</option>
+      <div class="row"><span>Instrument</span><select data-k="wave">
+        <optgroup label="Theremin">
+          <option value="classic">Theremin (classic)</option><option value="bright">Theremin (bright)</option>
+        </optgroup>
+        <optgroup label="Instruments">
+          <option value="sax">Sax</option><option value="violin">Violin</option>
+          <option value="organ">Pipe organ</option><option value="flute">Flute</option>
+        </optgroup>
+        <optgroup label="Basic waveforms">
+          <option value="sine">Pure sine</option><option value="triangle">Triangle</option>
+          <option value="sawtooth">Sawtooth</option><option value="square">Square</option>
+        </optgroup>
       </select></div>
       <div class="row"><span>Drive</span><input type="range" data-k="drive" min="0" max="100" step="1" data-unit="%"><output data-for="drive"></output></div>
       <div class="row"><span>Brightness</span><input type="range" data-k="bright" min="0" max="100" step="1"><output data-for="bright"></output></div>
@@ -220,10 +228,10 @@
 <script>
 'use strict';
 /* =====================================================================
-   Virtual Theremin v1.1 — single-file browser theremin
+   Virtual Theremin v1.2 — single-file browser theremin
    Inputs: mouse / pen / touch, webcam hand tracking (MediaPipe)
    ===================================================================== */
-const VERSION = 'v1.1';
+const VERSION = 'v1.2';
 const MP_BASE  = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0';
 const MP_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 const STORE_KEY = 'virtual-theremin-settings';
@@ -302,8 +310,27 @@ class OneEuro {
 /* =====================================================================
    AUDIO
    ===================================================================== */
-let actx = null, osc, oscs = [], vgs = [], droneOscs = [], droneVG = [], droneLP, droneGain, vib, vibGain, shaper, voiceF, lp, vca, master, revSend, conv, delSend, delayN, fb, limiter;
+let actx = null, bodyA, bodyB, noiseSrc, noiseBP, noiseGain, osc, oscs = [], vgs = [], droneOscs = [], droneVG = [], droneLP, droneGain, vib, vibGain, shaper, voiceF, lp, vca, master, revSend, conv, delSend, delayN, fb, limiter;
 const waves = {};
+/* Instrument profiles
+   h     : harmonic amplitudes (index = harmonic number) for a PeriodicWave
+   body  : fixed resonances [freq Hz, gain dB, Q] (peaking filters)
+   noise : breath / bow noise level, band-passed at nMul × pitch with Q nQ
+   att / rel : minimum attack / release time constants (s)
+   dyn   : brightness follows volume (louder = brighter)                     */
+const harm = (n, f) => { const a = [0]; for (let k = 1; k <= n; k++) a.push(f(k)); return a; };
+const INSTR = {
+  classic: { h: [0, 1, 0.12, 0.06, 0.035, 0.02, 0.01] },
+  bright:  { h: [0, 1, 0.35, 0.25, 0.18, 0.12, 0.09, 0.06, 0.04, 0.03, 0.02] },
+  sax:     { h: harm(24, k => Math.pow(k, -0.85) * (k % 2 ? 1 : 0.8)),
+             body: [[650, 7, 1.2], [1750, 6, 1.6]], noise: 0.25, nMul: 3, nQ: 0.8, att: 0.012, rel: 0.03, dyn: true },
+  violin:  { h: harm(40, k => 1 / k),
+             body: [[290, 5, 2], [2900, 7, 1]], noise: 0.12, nMul: 6, nQ: 0.6, att: 0.035, rel: 0.06, dyn: true },
+  organ:   { h: [0, 1, 0.75, 0.35, 0.55, 0.12, 0.3, 0, 0.22, 0, 0.06, 0, 0.1], att: 0.03, rel: 0.04 },
+  flute:   { h: [0, 1, 0.28, 0.12, 0.05, 0.025, 0.01],
+             body: [[1200, 2, 1]], noise: 0.6, nMul: 2, nQ: 1.2, att: 0.03, rel: 0.04 },
+};
+const prof = () => INSTR[S.wave] || {};
 
 function ensureAudio() {
   if (!actx) {
@@ -328,7 +355,17 @@ function ensureAudio() {
     fb = actx.createGain(); fb.gain.value = 0.35;
 
     vgs.forEach(v => v.connect(shaper));
-    shaper.connect(voiceF).connect(lp).connect(vca).connect(master);
+    bodyA = actx.createBiquadFilter(); bodyA.type = 'peaking';
+    bodyB = actx.createBiquadFilter(); bodyB.type = 'peaking';
+    shaper.connect(voiceF).connect(bodyA).connect(bodyB).connect(lp).connect(vca).connect(master);
+    // breath / bow noise, gated by the same VCA
+    const nb = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate), nd = nb.getChannelData(0);
+    for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    noiseSrc = actx.createBufferSource(); noiseSrc.buffer = nb; noiseSrc.loop = true;
+    noiseBP = actx.createBiquadFilter(); noiseBP.type = 'bandpass';
+    noiseGain = actx.createGain(); noiseGain.gain.value = 0;
+    noiseSrc.connect(noiseBP).connect(noiseGain).connect(lp);
+    noiseSrc.start();
     // drone: independent of the melody gate
     droneLP = actx.createBiquadFilter(); droneLP.type = 'lowpass'; droneLP.frequency.value = 1800; droneLP.Q.value = 0.7;
     droneGain = actx.createGain(); droneGain.gain.value = 0;
@@ -344,8 +381,7 @@ function ensureAudio() {
     limiter.connect(actx.destination);
 
     const mk = imag => actx.createPeriodicWave(new Float32Array(imag.length), new Float32Array(imag));
-    waves.classic = mk([0, 1, 0.12, 0.06, 0.035, 0.02, 0.01]);
-    waves.bright  = mk([0, 1, 0.35, 0.25, 0.18, 0.12, 0.09, 0.06, 0.04, 0.03, 0.02]);
+    for (const k in INSTR) waves[k] = mk(INSTR[k].h);
 
     ['wave','drive','bright','voice','vibDepth','vibRate','reverb','delay','master','chord','drone'].forEach(applySound);
     oscs.forEach(o => { o.frequency.value = mtof(S.lowNote + 12); o.start(); });
@@ -379,7 +415,17 @@ function applySound(k) {
   if (!actx) return;
   const t = actx.currentTime;
   switch (k) {
-    case 'wave':     for (const o of [...oscs, ...droneOscs]) { if (waves[S.wave]) o.setPeriodicWave(waves[S.wave]); else o.type = S.wave; } break;
+    case 'wave': {
+      for (const o of [...oscs, ...droneOscs]) { if (waves[S.wave]) o.setPeriodicWave(waves[S.wave]); else o.type = S.wave; }
+      const pr = prof(), b = pr.body || [];
+      [bodyA, bodyB].forEach((f, i) => {
+        const [fr, gn, q] = b[i] || [1000, 0, 1];
+        f.frequency.setTargetAtTime(fr, t, 0.02); f.gain.setTargetAtTime(gn, t, 0.02); f.Q.setTargetAtTime(q, t, 0.02);
+      });
+      noiseBP.Q.value = pr.nQ || 1;
+      noiseGain.gain.setTargetAtTime(pr.noise || 0, t, 0.02);
+      lp.frequency.setTargetAtTime(brightHz(), t, 0.02); lastLp = -1;
+      break; }
     case 'chord': case 'chordType': {
       const gs = S.chord ? [0.6, 0.5, 0.5] : [1, 0, 0];
       vgs.forEach((v, i) => v.gain.setTargetAtTime(gs[i], t, 0.01)); break; }
@@ -409,7 +455,7 @@ $('audioBtn').onclick = () => {
   else { ensureAudio(); setTimeout(updateAudioBtn, 100); }
 };
 
-let lastFreq = 0, lastGain = -1, lastIv = '', lastDrone = -1;
+let lastLp = -1, lastFreq = 0, lastGain = -1, lastIv = '', lastDrone = -1;
 function audioStep(p, vol, active, starting) {
   if (!actx || actx.state !== 'running') return;
   const now = actx.currentTime, freq = mtof(p), isP = S.mode === 'pointer';
@@ -424,11 +470,19 @@ function audioStep(p, vol, active, starting) {
     oscs.forEach((o, i) => o.frequency.setTargetAtTime(mtof(p + iv[i]), now, tc));
     lastFreq = freq; lastIv = ivKey;
   }
+  const pr = prof();
+  if (pr.noise && active) noiseBP.frequency.setTargetAtTime(Math.min(16000, freq * (pr.nMul || 2)), now, tc);
+  if (pr.dyn && active) {
+    const lf = brightHz() * (0.35 + 0.9 * vol);
+    if (Math.abs(lf - lastLp) > lastLp * 0.02) { lp.frequency.setTargetAtTime(lf, now, 0.03); lastLp = lf; }
+  }
   const dl = S.drone ? Math.pow(S.droneLevel / 100, 2) * 0.6 * droneHand() : 0;
   if (Math.abs(dl - lastDrone) > 1e-4) { droneGain.gain.setTargetAtTime(dl, now, 0.06); lastDrone = dl; }
   if (Math.abs(g - lastGain) > 1e-4) {
     const up = g > lastGain;
-    const tcg = up ? (isP ? 0.004 : 0.012) : (active ? (isP ? 0.006 : 0.015) : 0.03);
+    const pr = prof();
+    const tcg = up ? Math.max(isP ? 0.004 : 0.012, pr.att || 0)
+                   : Math.max(active ? (isP ? 0.006 : 0.015) : 0.03, pr.rel || 0);
     vca.gain.setTargetAtTime(g, now, tcg); lastGain = g;
   }
 }

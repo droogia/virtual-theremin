@@ -1,6 +1,6 @@
 # Virtual Theremin
 
-**v1.1** — a playable theremin in a single HTML file.
+**v1.2** — a playable theremin in a single HTML file.
 
 **Live:** https://droogia.github.io/virtual-theremin/
 
@@ -54,7 +54,19 @@ b) **Drone mode**: a sustained note (plus an optional fifth) under the melody
 
 ## Sound
 
-Theremin-like periodic waves (classic / bright) or basic waveforms, drive (waveshaper with even harmonics), brightness (low-pass), voice formant, auto vibrato, reverb, delay, master with a limiter.
+a) **Instrument**
+   - *Theremin*: classic, bright
+   - *Instruments* (synthesized, no samples):
+     - **Sax** — rich harmonics, two formant resonances, breath noise, gets brighter when played louder
+     - **Violin** — bowed-string (sawtooth) spectrum, body and bridge resonances, bow noise, gets brighter when played louder
+     - **Pipe organ** — principal stops (8', 4', 2 2/3', 2', …) with a slow pipe attack
+     - **Flute** — almost pure tone with soft harmonics and breath noise
+   - *Basic waveforms*: sine, triangle, sawtooth, square
+   - the drone uses the same instrument
+
+b) Drive (waveshaper with even harmonics), brightness (low-pass), voice formant, auto vibrato, reverb, delay, master with a limiter.
+
+Tip: sax, violin and flute come alive with vibrato — shake the pitch hand, or use *Auto vibrato* (about 15–25 cents, 5–6 Hz).
 
 ## MIDI out
 
@@ -76,5 +88,6 @@ Web MIDI: one note plus 14-bit pitch bend, so the glide is continuous on the syn
 
 ## Version history
 
+- **v1.2** — Waveform becomes Instrument: added Sax, Violin, Pipe organ and Flute.
 - **v1.1** — continuous mode checkbox, chord mode (major / minor / auto), drone mode controlled by the right hand's height.
 - **v1.0** — first release: mouse/pen/touch and webcam input, One Euro smoothing, soft pitch correction with scales, note grid, cents meter, pitch trail, theremin sound engine, MIDI out with pitch bend.
