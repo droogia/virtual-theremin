@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Virtual Theremin v1.2</title>
+<title>Virtual Theremin v1.3</title>
 <style>
   :root {
     --g: #6dff3a;          /* acid green */
@@ -37,7 +37,7 @@
     text-overflow: ellipsis; white-space: nowrap; transition: opacity .15s; }
   #status.flash { opacity: .2; }
 
-  main { display: grid; grid-template-columns: 1fr 430px; min-height: 0; }
+  main { display: grid; grid-template-columns: 370px 1fr 390px; min-height: 0; }
   #stage { display: grid; grid-template-rows: 3fr auto 2fr; min-height: 0; min-width: 0;
     padding: 10px; gap: 8px; }
   .cwrap { position: relative; min-height: 0; border: 1px solid var(--line); }
@@ -50,8 +50,10 @@
   #hint { font-size: 15px; color: var(--g2); padding: 0 2px; }
   video { display: none; }
 
-  aside { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto;
-    padding: 12px 14px 24px; }
+  aside { background: var(--panel); overflow-y: auto; padding: 8px 12px 24px; }
+  aside.left { border-right: 1px solid var(--line); }
+  aside.right { border-left: 1px solid var(--line); }
+  .ptitle { font: 700 14px Consolas, monospace; color: #58b83c; letter-spacing: 2px; margin: 4px 0 0; }
   #readout { display: grid; grid-template-columns: auto 1fr; align-items: end; gap: 4px 16px;
     margin-bottom: 8px; }
   #note { font: 700 64px/1 Consolas, "Lucida Console", monospace; color: var(--g);
@@ -60,9 +62,14 @@
   #freq, #cents { font: 18px Consolas, monospace; }
   #meter { width: 100%; height: 44px; display: block; margin-bottom: 6px; }
 
-  fieldset { border: 1px solid var(--line); margin: 12px 0 0; padding: 8px 10px 10px; }
-  legend { color: var(--g); font-weight: 700; font-size: 17px; padding: 0 6px; letter-spacing: 1px; }
-  .row { display: grid; grid-template-columns: 150px 1fr 76px; align-items: center; gap: 8px;
+  fieldset { border: 1px solid var(--line); margin: 10px 0 0; padding: 6px 10px 8px; }
+  legend { color: var(--g); font-weight: 700; font-size: 17px; padding: 0 6px; letter-spacing: 1px;
+    cursor: pointer; user-select: none; }
+  legend::before { content: '▾ '; color: var(--g2); }
+  fieldset.col { padding-bottom: 0; border-bottom-color: transparent; border-left-color: transparent; border-right-color: transparent; }
+  fieldset.col > legend::before { content: '▸ '; }
+  fieldset.col > *:not(legend) { display: none !important; }
+  .row { display: grid; grid-template-columns: 138px 1fr 72px; align-items: center; gap: 8px;
     margin: 6px 0; font-size: 15px; }
   .row.chk { grid-template-columns: 1fr; }
   .row.chk label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
@@ -83,7 +90,7 @@
 </head>
 <body>
 <header>
-  <h1>VIRTUAL THEREMIN<span class="ver">v1.2</span></h1>
+  <h1>VIRTUAL THEREMIN<span class="ver">v1.3</span></h1>
   <div class="modes">
     <button id="mPointer">Mouse / Pen</button>
     <button id="mCamera">Camera</button>
@@ -94,24 +101,16 @@
 </header>
 
 <main>
-  <section id="stage">
-    <div class="cwrap"><canvas id="play"></canvas><div id="msg"></div></div>
-    <div id="hint"></div>
-    <div class="cwrap"><canvas id="trail"></canvas></div>
-  </section>
-
-  <aside>
-    <div id="readout">
-      <div id="note" class="off">--</div>
-      <div><div id="freq">— Hz</div><div id="cents">— cents</div></div>
-    </div>
-    <canvas id="meter"></canvas>
-    <div id="extra"></div>
-
+  <!-- LEFT: how you play -->
+  <aside class="left">
+    <div class="ptitle">PLAYING</div>
     <fieldset>
-      <legend>RANGE</legend>
+      <legend>RANGE &amp; MAPPING</legend>
       <div class="row"><span>Lowest note</span><select data-k="lowNote" id="lowNoteSel"></select></div>
       <div class="row"><span>Octaves</span><input type="range" data-k="octaves" min="1" max="6" step="1"><output data-for="octaves"></output></div>
+      <div class="row chk"><label><input type="checkbox" data-k="realMap">Real-theremin mapping (notes squeezed toward the high end)</label></div>
+      <div class="row" data-dep="realMap"><span>Antenna curve</span><input type="range" data-k="antennaCurve" min="1.2" max="3" step="0.05"><output data-for="antennaCurve"></output></div>
+      <div class="row chk"><label><input type="checkbox" data-k="hideGrid">Hide note grid in the playing area (play by ear)</label></div>
     </fieldset>
 
     <fieldset>
@@ -127,22 +126,7 @@
         <option value="minpent">Minor pentatonic</option><option value="blues">Blues</option>
       </select></div>
       <div class="row"><span>Key</span><select data-k="key" id="keySel"></select></div>
-      <p class="note">Correction only pulls toward a note while your hand is (nearly) still; faster movements than the glide threshold stay free glides.</p>
-    </fieldset>
-
-    <fieldset>
-      <legend>CHORD &amp; DRONE</legend>
-      <div class="row chk"><label><input type="checkbox" data-k="chord">Chord mode (3 notes)</label></div>
-      <div class="row" data-dep="chord"><span>Chord type</span><select data-k="chordType">
-        <option value="major">Major (4 + 3)</option><option value="minor">Minor (3 + 4)</option>
-        <option value="auto">Auto (fits the scale)</option>
-      </select></div>
-      <div class="row chk"><label><input type="checkbox" data-k="drone">Drone mode</label></div>
-      <div class="row" data-dep="drone"><span>Drone note</span><select data-k="droneNote" id="droneNoteSel"></select></div>
-      <div class="row" data-dep="drone"><span>Drone octave</span><input type="range" data-k="droneOct" min="0" max="5" step="1"><output data-for="droneOct"></output></div>
-      <div class="row chk" data-dep="drone"><label><input type="checkbox" data-k="droneFifth">Add the fifth</label></div>
-      <div class="row" data-dep="drone"><span>Drone level</span><input type="range" data-k="droneLevel" min="0" max="100" step="1" data-unit="%"><output data-for="droneLevel"></output></div>
-      <p class="note">Chord: the melody note is the root; the chord glides with it. Drone: in Camera mode the right (pitch) hand's height sets the drone volume (between the amber lines, up to Drone level); with mouse/pen the drone plays steadily at Drone level.</p>
+      <p class="note">Correction only pulls toward a note while your hand is (nearly) still; movements faster than the glide threshold stay free glides.</p>
     </fieldset>
 
     <fieldset id="fsPointer">
@@ -152,7 +136,7 @@
       <div class="row"><span>Audio glide</span><input type="range" data-k="pGlide" min="1" max="60" step="1" data-unit=" ms"><output data-for="pGlide"></output></div>
       <div class="row chk"><label><input type="checkbox" data-k="hoverPlay">Hover play (no button needed)</label></div>
       <div class="row chk"><label><input type="checkbox" data-k="penPressure">Pen pressure = volume</label></div>
-      <p class="note">X = pitch, Y = volume (top = loud). Hold the button / touch the pen to play. Lower "Jitter smoothing" = smoother but laggier.</p>
+      <p class="note">X = pitch, Y = volume (top = loud). Hold the button / touch the pen to play.</p>
     </fieldset>
 
     <fieldset id="fsCamera">
@@ -160,6 +144,8 @@
       <div class="row"><span>Jitter smoothing</span><input type="range" data-k="cMinCut" min="0.1" max="10" step="0.1" data-unit=" Hz"><output data-for="cMinCut"></output></div>
       <div class="row"><span>Responsiveness</span><input type="range" data-k="cBeta" min="0" max="2" step="0.01"><output data-for="cBeta"></output></div>
       <div class="row"><span>Audio glide</span><input type="range" data-k="cGlide" min="1" max="80" step="1" data-unit=" ms"><output data-for="cGlide"></output></div>
+      <div class="row"><span>Latency hiding</span><input type="range" data-k="predict" min="0" max="100" step="1" data-unit="%"><output data-for="predict"></output></div>
+      <div class="row"><span>Look-ahead</span><input type="range" data-k="lookAhead" min="0" max="120" step="5" data-unit=" ms"><output data-for="lookAhead"></output></div>
       <div class="row"><span>Tracking point</span><select data-k="trackPoint">
         <option value="palm">Palm centre (stable)</option><option value="index">Index fingertip (fine)</option>
       </select></div>
@@ -171,8 +157,58 @@
       <div class="row chk"><label><input type="checkbox" data-k="swapHands">Swap hands (pitch with left hand)</label></div>
       <div class="row chk"><label><input type="checkbox" data-k="pinchMute">Pinch (thumb + index) on volume hand = mute</label></div>
       <div class="row chk"><label><input type="checkbox" data-k="oneHand">One-hand mode (fixed volume)</label></div>
-      <div class="row"><span>One-hand volume</span><input type="range" data-k="oneHandVol" min="0" max="100" step="1" data-unit="%"><output data-for="oneHandVol"></output></div>
-      <p class="note">Right side of the (mirrored) picture = pitch hand, moving left/right. Other hand: raise = louder, drop below the "vol 0" line = silent.</p>
+      <div class="row" data-dep="oneHand"><span>One-hand volume</span><input type="range" data-k="oneHandVol" min="0" max="100" step="1" data-unit="%"><output data-for="oneHandVol"></output></div>
+      <p class="note">Latency hiding extrapolates smooth hand movements by the look-ahead time (roughly your camera's delay); still or jittery hands are never extrapolated.</p>
+    </fieldset>
+
+    <fieldset id="fsGest">
+      <legend>GESTURES (CAMERA)</legend>
+      <div class="row chk"><label><input type="checkbox" data-k="gOpen">Pitch-hand openness → brightness</label></div>
+      <div class="row" data-dep="gOpen"><span>Amount</span><input type="range" data-k="gOpenAmt" min="0" max="100" step="1" data-unit="%"><output data-for="gOpenAmt"></output></div>
+      <div class="row chk"><label><input type="checkbox" data-k="gTilt">Volume-hand tilt → vibrato depth</label></div>
+      <div class="row" data-dep="gTilt"><span>Max depth</span><input type="range" data-k="gTiltMax" min="5" max="80" step="1" data-unit=" ct"><output data-for="gTiltMax"></output></div>
+      <div class="row"><span>Pitch-hand distance</span><select data-k="gDepth">
+        <option value="none">Off</option><option value="reverb">→ Reverb (closer = wetter)</option>
+        <option value="octave">→ Octave up (lean in)</option>
+      </select></div>
+      <div class="btns" data-dep="gDepthOn"><button id="depthBtn">Set rest distance (3 s)</button></div>
+      <p class="note">Open hand = bright, fist = dark. Tilt the volume hand sideways like a dial for vibrato. Distance is estimated from the hand's size in the picture: set the rest distance at your normal playing position.</p>
+    </fieldset>
+  </aside>
+
+  <section id="stage">
+    <div class="cwrap"><canvas id="play"></canvas><div id="msg"></div></div>
+    <div id="hint"></div>
+    <div class="cwrap"><canvas id="trail"></canvas></div>
+  </section>
+
+  <!-- RIGHT: what you hear -->
+  <aside class="right">
+    <div id="readout">
+      <div id="note" class="off">--</div>
+      <div><div id="freq">— Hz</div><div id="cents">— cents</div></div>
+    </div>
+    <canvas id="meter"></canvas>
+    <div id="extra"></div>
+
+    <fieldset>
+      <legend>CHORD, HARMONY &amp; DRONE</legend>
+      <div class="row chk"><label><input type="checkbox" data-k="chord">Chord mode (3 notes)</label></div>
+      <div class="row" data-dep="chord"><span>Chord type</span><select data-k="chordType">
+        <option value="major">Major (4 + 3)</option><option value="minor">Minor (3 + 4)</option>
+        <option value="auto">Auto (fits the scale)</option>
+      </select></div>
+      <div class="row"><span>Harmony voice</span><select data-k="harmony">
+        <option value="off">Off</option>
+        <option value="3up">3rd above (in scale)</option><option value="6up">6th above (in scale)</option>
+        <option value="3down">3rd below (in scale)</option><option value="6down">6th below (in scale)</option>
+      </select></div>
+      <div class="row chk"><label><input type="checkbox" data-k="drone">Drone mode</label></div>
+      <div class="row" data-dep="drone"><span>Drone note</span><select data-k="droneNote" id="droneNoteSel"></select></div>
+      <div class="row" data-dep="drone"><span>Drone octave</span><input type="range" data-k="droneOct" min="0" max="5" step="1"><output data-for="droneOct"></output></div>
+      <div class="row chk" data-dep="drone"><label><input type="checkbox" data-k="droneFifth">Add the fifth</label></div>
+      <div class="row" data-dep="drone"><span>Drone level</span><input type="range" data-k="droneLevel" min="0" max="100" step="1" data-unit="%"><output data-for="droneLevel"></output></div>
+      <p class="note">Harmony follows the scale (major or minor thirds/sixths as needed; chromatic uses the major scale of the key). Drone: in Camera mode the pitch hand's height sets its volume.</p>
     </fieldset>
 
     <fieldset>
@@ -202,21 +238,21 @@
 
     <fieldset>
       <legend>MIDI OUT</legend>
-      <div class="row chk"><label><input type="checkbox" data-k="midiOn">Enable MIDI out (note + 14-bit pitch bend)</label></div>
-      <div class="row"><span>Output</span><select data-k="midiOut" id="midiSel"></select></div>
-      <div class="row"><span>Channel</span><input type="range" data-k="midiCh" min="1" max="16" step="1"><output data-for="midiCh"></output></div>
-      <div class="row"><span>Bend range</span><select data-k="bendRange">
+      <div class="row chk"><label><input type="checkbox" data-k="midiOn">Enable MIDI out (notes + 14-bit pitch bend)</label></div>
+      <div class="row" data-dep="midi"><span>Output</span><select data-k="midiOut" id="midiSel"></select></div>
+      <div class="row" data-dep="midi"><span>Channel</span><input type="range" data-k="midiCh" min="1" max="16" step="1"><output data-for="midiCh"></output></div>
+      <div class="row" data-dep="midi"><span>Bend range</span><select data-k="bendRange">
         <option value="2">±2 st</option><option value="12">±12 st</option>
         <option value="24">±24 st</option><option value="48">±48 st</option>
       </select></div>
-      <div class="row"><span>Volume as CC</span><select data-k="volCC">
+      <div class="row" data-dep="midi"><span>Volume as CC</span><select data-k="volCC">
         <option value="0">None</option><option value="7">CC7 Volume</option>
         <option value="11">CC11 Expression</option><option value="2">CC2 Breath</option>
         <option value="74">CC74 Brightness</option>
       </select></div>
-      <div class="row chk"><label><input type="checkbox" data-k="internal">Also play the internal sound</label></div>
-      <div class="btns"><button id="rpnBtn">Send bend range (RPN)</button></div>
-      <p class="note">Set the synth's pitch-bend range to match (or try the RPN button). A new note is triggered only when the pitch leaves the bend range.</p>
+      <div class="row chk" data-dep="midi"><label><input type="checkbox" data-k="internal">Also play the internal sound</label></div>
+      <div class="btns" data-dep="midi"><button id="rpnBtn">Send bend range (RPN)</button></div>
+      <p class="note">Set the synth's pitch-bend range to match (or try the RPN button). New notes are triggered only when the pitch leaves the bend range.</p>
     </fieldset>
 
     <div id="stats"></div>
@@ -228,10 +264,10 @@
 <script>
 'use strict';
 /* =====================================================================
-   Virtual Theremin v1.2 — single-file browser theremin
+   Virtual Theremin v1.3 — single-file browser theremin
    Inputs: mouse / pen / touch, webcam hand tracking (MediaPipe)
    ===================================================================== */
-const VERSION = 'v1.2';
+const VERSION = 'v1.3';
 const MP_BASE  = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0';
 const MP_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 const STORE_KEY = 'virtual-theremin-settings';
@@ -249,15 +285,17 @@ const SCALES = {
 };
 
 const DEF = {
-  mode: 'pointer', lowNote: 48, octaves: 3,
+  mode: 'pointer', lowNote: 48, octaves: 3, realMap: false, antennaCurve: 2, hideGrid: false,
   continuous: true, corrAmount: 70, retuneMs: 60, glideThr: 10, scale: 'chromatic', key: 0,
   pMinCut: 6, pBeta: 0.02, pGlide: 4, hoverPlay: false, penPressure: true,
-  cMinCut: 1.2, cBeta: 0.3, cGlide: 18, trackPoint: 'palm',
+  cMinCut: 1.2, cBeta: 0.3, cGlide: 18, predict: 60, lookAhead: 60, trackPoint: 'palm',
   zoneL: 15, zoneR: 85, volTop: 25, volBottom: 80,
   swapHands: false, pinchMute: true, oneHand: false, oneHandVol: 80,
   wave: 'classic', drive: 15, bright: 70, voice: 30, vibDepth: 0, vibRate: 5.8,
   reverb: 25, delay: 0, master: 70,
-  chord: false, chordType: 'major',
+  chord: false, chordType: 'major', harmony: 'off',
+  gOpen: false, gOpenAmt: 80, gTilt: false, gTiltMax: 40, gDepth: 'none', depthRef: 0,
+  collapsed: {},
   drone: false, droneNote: 'key', droneOct: 2, droneFifth: true, droneLevel: 60,
   midiOn: false, midiOut: '', midiCh: 1, bendRange: 24, volCC: 11, internal: true,
 };
@@ -278,6 +316,24 @@ function chordIntervals(p) {
   if (t === 'auto') t = inScale(Math.round(p) + 4, scaleSet()) ? 'major' : 'minor';
   return t === 'minor' ? [0, 3, 7] : [0, 4, 7];
 }
+/* pitch mapping: u (0..1 across the zone) <-> semitones above the lowest band edge */
+const mapN = () => 12 * S.octaves + 1;
+const uToRel = u => mapN() * (S.realMap ? Math.pow(clamp01(u), S.antennaCurve) : clamp01(u));
+const relToU = r => { const x = clamp01(r / mapN()); return S.realMap ? Math.pow(x, 1 / S.antennaCurve) : x; };
+
+/* diatonic harmony: interval (semitones) of the 3rd/6th above/below within the scale */
+function harmInterval(p) {
+  if (!S.harmony || S.harmony === 'off') return 0;
+  const steps = { '3up': 2, '6up': 5, '3down': -2, '6down': -5 }[S.harmony] || 0;
+  const set = new Set(S.scale === 'chromatic' ? SCALES.major : (SCALES[S.scale] || SCALES.major));
+  const inS = n => set.has((((n - S.key) % 12) + 12) % 12);
+  let r = Math.round(p), bd = 1e9;
+  for (let c = Math.floor(p) - 7; c <= Math.ceil(p) + 7; c++) if (inS(c) && Math.abs(p - c) < bd) { bd = Math.abs(p - c); r = c; }
+  let n = r, k = Math.abs(steps); const dir = Math.sign(steps);
+  while (k > 0) { n += dir; if (inS(n)) k--; }
+  return n - r;
+}
+const voiceIntervals = p => [...chordIntervals(p), harmInterval(p)];
 const dronePC = () => S.droneNote === 'key' ? S.key : (+S.droneNote);
 const droneMidi = () => 12 * (S.droneOct + 1) + dronePC();
 const brightHz = () => 300 * Math.pow(2, S.bright / 100 * 5.3);
@@ -335,7 +391,7 @@ const prof = () => INSTR[S.wave] || {};
 function ensureAudio() {
   if (!actx) {
     actx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       const o = actx.createOscillator(), vg = actx.createGain();
       vg.gain.value = i ? 0 : 1; o.connect(vg); oscs.push(o); vgs.push(vg);
     }
@@ -384,6 +440,7 @@ function ensureAudio() {
     for (const k in INSTR) waves[k] = mk(INSTR[k].h);
 
     ['wave','drive','bright','voice','vibDepth','vibRate','reverb','delay','master','chord','drone'].forEach(applySound);
+    lastLp = lastVib = lastRev = -1;
     oscs.forEach(o => { o.frequency.value = mtof(S.lowNote + 12); o.start(); });
     droneOscs.forEach(o => o.start());
     vib.start();
@@ -424,10 +481,11 @@ function applySound(k) {
       });
       noiseBP.Q.value = pr.nQ || 1;
       noiseGain.gain.setTargetAtTime(pr.noise || 0, t, 0.02);
-      lp.frequency.setTargetAtTime(brightHz(), t, 0.02); lastLp = -1;
+      lastLp = -1;
       break; }
-    case 'chord': case 'chordType': {
-      const gs = S.chord ? [0.6, 0.5, 0.5] : [1, 0, 0];
+    case 'chord': case 'chordType': case 'harmony': {
+      const h = S.harmony !== 'off';
+      const gs = S.chord ? [0.6, 0.5, 0.5, h ? 0.45 : 0] : [h ? 0.75 : 1, 0, 0, h ? 0.6 : 0];
       vgs.forEach((v, i) => v.gain.setTargetAtTime(gs[i], t, 0.01)); break; }
     case 'drone': case 'droneNote': case 'droneOct': case 'droneFifth': case 'key': {
       const m = droneMidi();
@@ -435,11 +493,11 @@ function applySound(k) {
       droneOscs[1].frequency.setTargetAtTime(mtof(m + 7), t, 0.03);
       droneVG[0].gain.value = 1; droneVG[1].gain.setTargetAtTime(S.droneFifth ? 0.7 : 0, t, 0.03); break; }
     case 'drive':    shaper.curve = shaperCurve(S.drive / 100); break;
-    case 'bright':   lp.frequency.setTargetAtTime(brightHz(), t, 0.02); break;
+    case 'bright':   lastLp = -1; break;    // applied in audioStep
     case 'voice':    voiceF.gain.setTargetAtTime(S.voice / 100 * 12, t, 0.02); break;
-    case 'vibDepth': vibGain.gain.setTargetAtTime(S.vibDepth, t, 0.02); break;
+    case 'vibDepth': lastVib = -1; break;   // applied in audioStep (with tilt gesture)
     case 'vibRate':  vib.frequency.setTargetAtTime(S.vibRate, t, 0.02); break;
-    case 'reverb':   revSend.gain.setTargetAtTime(S.reverb / 100 * 0.8, t, 0.02); break;
+    case 'reverb':   lastRev = -1; break;   // applied in audioStep (with distance gesture)
     case 'delay':    delSend.gain.setTargetAtTime(S.delay / 100 * 0.6, t, 0.02); break;
     case 'master':   master.gain.setTargetAtTime(S.master / 100, t, 0.02); break;
   }
@@ -455,14 +513,14 @@ $('audioBtn').onclick = () => {
   else { ensureAudio(); setTimeout(updateAudioBtn, 100); }
 };
 
-let lastLp = -1, lastFreq = 0, lastGain = -1, lastIv = '', lastDrone = -1;
+let lastVib = -1, lastRev = -1, lastLp = -1, lastFreq = 0, lastGain = -1, lastIv = '', lastDrone = -1;
 function audioStep(p, vol, active, starting) {
   if (!actx || actx.state !== 'running') return;
   const now = actx.currentTime, freq = mtof(p), isP = S.mode === 'pointer';
   const tc = Math.max(0.001, (isP ? S.pGlide : S.cGlide) / 1000);
   const internal = !(S.midiOn && !S.internal);
   const g = active && internal ? 0.85 * vol * vol : 0;
-  const iv = chordIntervals(p), ivKey = iv.join(',');
+  const iv = voiceIntervals(p), ivKey = iv.join(',');
   if (starting) {
     oscs.forEach((o, i) => { o.frequency.cancelScheduledValues(now); o.frequency.setValueAtTime(mtof(p + iv[i]), now); });
     lastFreq = freq; lastIv = ivKey;
@@ -472,10 +530,20 @@ function audioStep(p, vol, active, starting) {
   }
   const pr = prof();
   if (pr.noise && active) noiseBP.frequency.setTargetAtTime(Math.min(16000, freq * (pr.nMul || 2)), now, tc);
-  if (pr.dyn && active) {
-    const lf = brightHz() * (0.35 + 0.9 * vol);
-    if (Math.abs(lf - lastLp) > lastLp * 0.02) { lp.frequency.setTargetAtTime(lf, now, 0.03); lastLp = lf; }
-  }
+  // brightness: base × dynamic (sax/violin) × hand openness gesture
+  let lf = brightHz();
+  if (pr.dyn && active) lf *= 0.35 + 0.9 * vol;
+  if (gestOn('gOpen')) lf *= 1 + S.gOpenAmt / 100 * (0.25 + 1.1 * cam.gOpen - 1);
+  lf = Math.max(80, Math.min(18000, lf));
+  if (lastLp < 0 || Math.abs(lf - lastLp) > lastLp * 0.02) { lp.frequency.setTargetAtTime(lf, now, 0.03); lastLp = lf; }
+  // vibrato: max(auto vibrato, tilt gesture)
+  let vd = S.vibDepth;
+  if (gestOn('gTilt')) vd = Math.max(vd, cam.gTilt * S.gTiltMax);
+  if (Math.abs(vd - lastVib) > 0.2) { vibGain.gain.setTargetAtTime(vd, now, 0.04); lastVib = vd; }
+  // reverb: base + distance gesture
+  let rv = S.reverb / 100 * 0.8;
+  if (S.gDepth === 'reverb' && gestOn()) rv = Math.min(1.2, rv + cam.gDepth * 0.7);
+  if (Math.abs(rv - lastRev) > 0.005) { revSend.gain.setTargetAtTime(rv, now, 0.08); lastRev = rv; }
   const dl = S.drone ? Math.pow(S.droneLevel / 100, 2) * 0.6 * droneHand() : 0;
   if (Math.abs(dl - lastDrone) > 1e-4) { droneGain.gain.setTargetAtTime(dl, now, 0.06); lastDrone = dl; }
   if (Math.abs(g - lastGain) > 1e-4) {
@@ -523,7 +591,9 @@ function midiStep(p, vol, active) {
   if (!S.midiOn || !mout) { if (midiNotes.length) midiAllOff(); return; }
   if (active && vol > 0.01) {
     const vel = Math.max(1, Math.round(30 + vol * 97));
-    const iv = S.chord ? chordIntervals(p) : [0], key = iv.join(',');
+    const iv = S.chord ? chordIntervals(p) : [0];
+    if (S.harmony !== 'off') { const h = harmInterval(p); if (!iv.includes(h)) iv.push(h); }
+    const key = iv.join(',');
     if (midiRoot === null || Math.abs(p - midiRoot) > S.bendRange - 0.5 || key !== midiKey) {
       const nr = Math.max(0, Math.min(127, Math.round(p))), old = midiNotes;
       const nw = iv.map(i => Math.min(127, nr + i));
@@ -582,6 +652,7 @@ playC.addEventListener('contextmenu', e => e.preventDefault());
    INPUT: CAMERA (MediaPipe Hand Landmarker)
    ===================================================================== */
 const cam = { on: false, stream: null, lm: null, hasPitch: false, hasVol: false, u: 0.5, vol: 0, droneLvl: 0,
+              hist: [], gOpen: 0.5, gTilt: 0, gDepth: 0, ratio: 1, octUp: false, size: 0, sizeAcc: [], sizeRef: 0,
               muted: false, pitchX: 0.5, pitchH: null, volH: null, frames: 0, fps: 0, inf: 0, delegate: '' };
 let landmarker = null, camLoading = false;
 
@@ -613,6 +684,7 @@ async function startCamera() {
   } finally { camLoading = false; }
 }
 function stopCamera() {
+  cam.hist.length = 0; cam.sizeAcc.length = 0; cam.sizeRef = 0;
   cam.on = false; cam.hasPitch = false; cam.hasVol = false; cam.lm = null;
   if (cam.stream) { cam.stream.getTracks().forEach(t => t.stop()); cam.stream = null; }
   video.srcObject = null;
@@ -630,7 +702,7 @@ function processFrame() {
   try { res = landmarker.detectForVideo(video, t0); } catch (e) {}
   cam.inf = cam.inf * 0.9 + (performance.now() - t0) * 0.1;
   cam.frames++;
-  interpretHands(res && res.landmarks ? res.landmarks : []);
+  interpretHands(res && res.landmarks ? res.landmarks : [], t0);
   step(performance.now());
   scheduleFrame();
 }
@@ -638,12 +710,15 @@ function processFrame() {
 const avgPt = (lm, idx) => { let x = 0, y = 0; for (const i of idx) { x += lm[i].x; y += lm[i].y; } return { x: x / idx.length, y: y / idx.length }; };
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-function interpretHands(hands) {
+function interpretHands(hands, tFrame) {
   const info = hands.map(lm => {
     const palm = avgPt(lm, [0, 5, 9, 13, 17]);
     const pt = S.trackPoint === 'index' ? lm[8] : palm;
+    const pl = Math.max(1e-6, dist(lm[0], lm[9]));                       // palm length
+    const open = ([8, 12, 16, 20].reduce((a, i) => a + dist(lm[i], lm[0]), 0) / 4) / pl;
+    const tilt = Math.atan2(lm[9].x - lm[0].x, lm[0].y - lm[9].y) * 180 / Math.PI;  // 0 = upright
     return { lm, mx: 1 - pt.x, y: pt.y, palmY: palm.y, ptX: 1 - pt.x, ptY: pt.y,
-             pinch: dist(lm[4], lm[8]) / Math.max(1e-6, dist(lm[0], lm[9])) };
+             pinch: dist(lm[4], lm[8]) / pl, open, tilt, size: (pl + dist(lm[5], lm[17])) / 2 };
   });
   let pitch = null, volh = null;
   if (info.length >= 2) {
@@ -663,10 +738,26 @@ function interpretHands(hands) {
     cam.pitchX = pitch.mx;
     const zl = S.zoneL / 100, zr = S.zoneR / 100;
     cam.u = Math.abs(zr - zl) < 1e-3 ? 0.5 : (pitch.mx - zl) / (zr - zl);
+    cam.hist.push({ t: tFrame, u: cam.u }); if (cam.hist.length > 6) cam.hist.shift();
+    // gestures (smoothed)
+    const sm = (a, b, k) => a + (b - a) * k;
+    cam.gOpen = sm(cam.gOpen, clamp01((pitch.open - 1.0) / 0.9), 0.35);
+    cam.size = cam.size ? sm(cam.size, pitch.size, 0.3) : pitch.size;
+    if (!S.depthRef && !cam.sizeRef) { cam.sizeAcc.push(pitch.size); if (cam.sizeAcc.length >= 30) cam.sizeRef = cam.sizeAcc.reduce((a, b) => a + b) / cam.sizeAcc.length; }
+    const ref = S.depthRef || cam.sizeRef;
+    if (ref) {
+      cam.ratio = cam.size / ref;
+      cam.gDepth = clamp01((cam.ratio - 1.05) / 0.45);
+      if (!cam.octUp && cam.ratio > 1.35) cam.octUp = true;
+      else if (cam.octUp && cam.ratio < 1.2) cam.octUp = false;
+    }
+  } else {
+    cam.hist.length = 0;
   }
   if (volh) {
     const vt = S.volTop / 100, vb = S.volBottom / 100;
     cam.vol = Math.abs(vb - vt) < 1e-3 ? 0 : clamp01((vb - volh.palmY) / (vb - vt));
+    cam.gTilt = cam.gTilt + (clamp01((Math.abs(volh.tilt) - 12) / 28) - cam.gTilt) * 0.35;
   }
   const pinchHand = S.oneHand ? pitch : volh;
   cam.muted = !!(S.pinchMute && pinchHand && pinchHand.pinch < 0.35);
@@ -687,6 +778,17 @@ function calibrate(which) {
   tick();
 }
 $('calL').onclick = () => calibrate('L');
+$('depthBtn').onclick = () => {
+  if (S.mode !== 'camera' || !cam.on) { status('Switch to Camera mode first'); return; }
+  let n = 3;
+  const tick = () => {
+    if (n > 0) { status(`Hold your pitch hand at your normal playing distance… ${n}`); n--; setTimeout(tick, 1000); return; }
+    if (!cam.hasPitch || !cam.size) { status('No pitch hand visible — cancelled'); return; }
+    S.depthRef = cam.size; cam.octUp = false; save();
+    status('Rest distance set');
+  };
+  tick();
+};
 $('calR').onclick = () => calibrate('R');
 
 /* =====================================================================
@@ -706,6 +808,28 @@ function nearestScale(p) {
   return best;
 }
 
+function gestOn(k) {
+  return S.mode === 'camera' && cam.on && (cam.hasPitch || cam.hasVol) && (k ? S[k] : true);
+}
+
+/* latency hiding: least-squares velocity over the last camera frames, extrapolated
+   to now + look-ahead; only for smooth, fast-enough movements */
+function predictU() {
+  const h = cam.hist;
+  if (S.predict <= 0 || h.length < 3) return cam.u;
+  const pts = h.slice(-4), n = pts.length;
+  let tm = 0, um = 0; for (const q of pts) { tm += q.t; um += q.u; } tm /= n; um /= n;
+  let num = 0, den = 0; for (const q of pts) { num += (q.t - tm) * (q.u - um); den += (q.t - tm) ** 2; }
+  if (den <= 0) return cam.u;
+  const v = num / den * 1000;                                   // u per second
+  const last = pts[n - 1];
+  const ahead = (Math.min(60, performance.now() - last.t) + S.lookAhead) / 1000;
+  const w = clamp01((Math.abs(v) * mapN() - 1.5) / 6);           // < 1.5 st/s: no prediction
+  const lim = 3 / mapN();
+  const du = Math.max(-lim, Math.min(lim, v * ahead * w * S.predict / 100));
+  return last.u + du;
+}
+
 function droneHand() {
   if (S.mode === 'pointer') return 1;
   return cam.on && cam.hasPitch ? cam.droneLvl : 0;
@@ -720,14 +844,14 @@ function readInput() {
   }
   if (!cam.on || !cam.hasPitch) return { active: false, u: cam.u, vol: 0 };
   const vol = S.oneHand ? S.oneHandVol / 100 : (cam.hasVol ? cam.vol : 0);
-  return { active: !cam.muted && vol > 0.001, u: cam.u, vol };
+  return { active: !cam.muted && vol > 0.001, u: predictU(), vol };
 }
 
 function step(t) {
   const dt = Math.max(0, (t - lastStepT) / 1000); lastStepT = t;
   const inp = readInput(), isP = S.mode === 'pointer';
-  const lo = S.lowNote - 0.5, N = 12 * S.octaves + 1;
-  const raw = lo + clamp01(inp.u) * N;
+  const lo = S.lowNote - 0.5;
+  const raw = lo + uToRel(inp.u);
   const starting = inp.active && !wasActive;
   if (starting) { pF.reset(); vF.reset(); }
 
@@ -742,9 +866,10 @@ function step(t) {
 
   const vol = vF.filter(inp.vol, t, isP ? 8 : 2.5, isP ? 0.5 : 1);
 
-  audioStep(p, clamp01(vol), inp.active, starting);
-  midiStep(p, clamp01(vol), inp.active);
-  cur.active = inp.active; cur.f = f; cur.p = p; cur.vol = clamp01(vol); cur.vel = vel;
+  const oct = (S.gDepth === 'octave' && gestOn() && cam.octUp) ? 12 : 0;
+  audioStep(p + oct, clamp01(vol), inp.active, starting);
+  midiStep(p + oct, clamp01(vol), inp.active);
+  cur.active = inp.active; cur.f = f; cur.p = p; cur.oct = oct; cur.vol = clamp01(vol); cur.vel = vel;
   wasActive = inp.active;
 }
 
@@ -770,7 +895,9 @@ function fitCanvas(c) {
 }
 
 function drawBands(g, x0, x1, top, bot, alpha, labels) {
-  const N = 12 * S.octaves + 1, bw = (x1 - x0) / N, set = scaleSet();
+  if (S.hideGrid) return;
+  const N = mapN(), set = scaleSet(), W = x1 - x0;
+  const ex = i => x0 + relToU(i) * W;                 // band edge i (0..N)
   const curIdx = cur.active ? Math.round(cur.p) - S.lowNote : -99;
   g.save(); g.globalAlpha = alpha;
   for (let i = 0; i < N; i++) {
@@ -779,25 +906,25 @@ function drawBands(g, x0, x1, top, bot, alpha, labels) {
     g.fillStyle = i === curIdx ? 'rgba(109,255,58,.32)'
                : sc ? (black ? 'rgba(109,255,58,.10)' : 'rgba(109,255,58,.16)')
                : (black ? 'rgba(0,0,0,.55)' : 'rgba(109,255,58,.03)');
-    g.fillRect(x0 + i * bw, top, bw, bot - top);
+    g.fillRect(ex(i), top, ex(i + 1) - ex(i), bot - top);
     g.fillStyle = root ? 'rgba(109,255,58,.7)' : 'rgba(109,255,58,.18)';
-    g.fillRect(x0 + (i + 0.5) * bw - (root ? 1 : 0.5), top, root ? 2 : 1, bot - top);
+    g.fillRect(ex(i + 0.5) - (root ? 1 : 0.5), top, root ? 2 : 1, bot - top);
   }
   if (labels) {
     g.font = 'bold 15px Consolas, monospace'; g.textAlign = 'center'; g.textBaseline = 'bottom';
-    const abw = Math.abs(bw);
     for (let i = 0; i < N; i++) {
+      const abw = Math.abs(ex(i + 1) - ex(i));
       const n = S.lowNote + i, pc = ((n % 12) + 12) % 12, sc = inScale(n, set);
       const show = abw >= 30 ? sc : (pc === 0 || (pc === S.key && abw >= 14));
       if (!show) continue;
       g.fillStyle = i === curIdx ? '#eaffde' : (pc === S.key ? '#6dff3a' : '#58b83c');
-      g.fillText(abw >= 30 || pc === 0 ? noteName(n) : NOTE_NAMES[pc], x0 + (i + 0.5) * bw, bot - 6);
+      g.fillText(abw >= 30 || pc === 0 ? noteName(n) : NOTE_NAMES[pc], ex(i + 0.5), bot - 6);
     }
   }
   g.restore();
 }
 
-function pitchToX(p, x0, x1) { const N = 12 * S.octaves + 1; return x0 + (p - (S.lowNote - 0.5)) / N * (x1 - x0); }
+function pitchToX(p, x0, x1) { return x0 + relToU(p - (S.lowNote - 0.5)) * (x1 - x0); }
 
 function videoRect(W, H) {
   const vw = video.videoWidth || 640, vh = video.videoHeight || 480, s = Math.min(W / vw, H / vh);
@@ -906,9 +1033,10 @@ function drawTrail(now) {
     g.lineWidth = 1.5 + 4 * b.v;
     g.beginPath(); g.moveTo(xOf(a.t), yOf(a.p)); g.lineTo(xOf(b.t), yOf(b.p)); g.stroke();
   }
-  if (S.chord) {   // upper chord voices, thin
+  const ks = (S.chord ? [1, 2] : []).concat(S.harmony !== 'off' ? [3] : []);
+  if (ks.length) {   // chord / harmony voices, thin
     g.strokeStyle = 'rgba(109,255,58,.45)'; g.lineWidth = 1.5;
-    for (const k of [1, 2]) {
+    for (const k of ks) {
       g.beginPath(); let o = false;
       for (const s2 of trail) {
         if (!s2.a || !s2.iv) { o = false; continue; }
@@ -946,15 +1074,27 @@ function drawReadout() {
     ex.push('Chord: ' + NOTE_NAMES[((r0 % 12) + 12) % 12] + (iv[1] === 3 ? ' minor' : ' major') +
             '  (' + iv.map(i => NOTE_NAMES[(((r0 + i) % 12) + 12) % 12]).join(' ') + ')');
   }
+  if (S.harmony !== 'off' && cur.active) {
+    const hp = Math.round(cur.p) + harmInterval(cur.p) + (cur.oct || 0);
+    ex.push('Harmony: ' + noteName(hp) + '  (' + { '3up': '3rd above', '6up': '6th above', '3down': '3rd below', '6down': '6th below' }[S.harmony] + ')');
+  }
+  if (cur.oct) ex.push('Octave up (lean-in)');
+  if (S.mode === 'camera' && cam.on && (S.gOpen || S.gTilt || S.gDepth !== 'none')) {
+    const gs = [];
+    if (S.gOpen) gs.push('open ' + Math.round(cam.gOpen * 100) + '%');
+    if (S.gTilt) gs.push('tilt ' + Math.round(cam.gTilt * S.gTiltMax) + ' ct');
+    if (S.gDepth !== 'none') gs.push('dist ×' + cam.ratio.toFixed(2));
+    ex.push('Gestures: ' + gs.join(' · '));
+  }
   if (S.drone) {
     const dm = droneMidi();
     ex.push('Drone: ' + noteName(dm) + (S.droneFifth ? ' + ' + noteName(dm + 7) : '') + '  ' + Math.round(droneHand() * S.droneLevel) + '%');
   }
   const exT = ex.join('\n'); if ($('extra').textContent !== exT) $('extra').textContent = exT;
   if (cur.active) {
-    const n = Math.round(cur.p), c = (cur.p - n) * 100;
+    const pp = cur.p + (cur.oct || 0), n = Math.round(pp), c = (pp - n) * 100;
     noteEl.textContent = noteName(n); noteEl.className = '';
-    $('freq').textContent = mtof(cur.p).toFixed(2) + ' Hz';
+    $('freq').textContent = mtof(pp).toFixed(2) + ' Hz';
     $('cents').textContent = (c >= 0 ? '+' : '') + c.toFixed(0) + ' cents';
     const x = cx + c * sx, ok = Math.abs(c) < 10;
     g.fillStyle = ok ? '#6dff3a' : '#ffb347'; g.shadowColor = g.fillStyle; g.shadowBlur = 8;
@@ -989,7 +1129,7 @@ function setMsg(t) { $('msg').textContent = t; $('msg').style.whiteSpace = 'pre-
 /* main loop */
 function frame(now) {
   step(now);
-  trail.push({ t: now, f: cur.f, p: cur.p, v: cur.vol, a: cur.active, iv: S.chord ? chordIntervals(cur.p) : null });
+  trail.push({ t: now, f: cur.f, p: cur.p, v: cur.vol, a: cur.active, iv: (S.chord || S.harmony !== 'off') ? voiceIntervals(cur.p) : null });
   while (trail.length && now - trail[0].t > TRAIL_MS) trail.shift();
   drawPlay(); drawTrail(now); drawReadout(); updateStats(now);
   if (!$('msg').textContent || $('msg').dataset.auto) {
@@ -1027,11 +1167,12 @@ function syncUI(k) {
 }
 
 function updateEnables() {
-  const dep = { corr: !S.continuous, chord: S.chord, drone: S.drone };
+  const dep = { corr: !S.continuous, chord: S.chord, drone: S.drone, realMap: S.realMap, oneHand: S.oneHand,
+                gOpen: S.gOpen, gTilt: S.gTilt, gDepthOn: S.gDepth !== 'none', midi: S.midiOn };
   document.querySelectorAll('[data-dep]').forEach(row => {
     const on = dep[row.dataset.dep];
     row.classList.toggle('dis', !on);
-    row.querySelectorAll('input,select').forEach(el => el.disabled = !on);
+    row.querySelectorAll('input,select,button').forEach(el => el.disabled = !on);
   });
 }
 
@@ -1065,6 +1206,7 @@ function setMode(m) {
   $('mCamera').classList.toggle('on', m === 'camera');
   $('fsPointer').classList.toggle('hidden', m !== 'pointer');
   $('fsCamera').classList.toggle('hidden', m !== 'camera');
+  $('fsGest').classList.toggle('hidden', m !== 'camera');
   $('hint').textContent = m === 'pointer'
     ? 'Mouse / pen / touch: left–right = pitch, up–down = volume (or pen pressure). Esc = panic.'
     : 'Camera: pitch hand left–right inside the note zone, volume hand up–down between the amber lines. Esc = panic.';
@@ -1077,6 +1219,15 @@ $('mCamera').onclick = () => setMode('camera');
 
 populateSelects();
 bindUI();
+// collapsible panels (click the title), state remembered
+document.querySelectorAll('fieldset > legend').forEach(lg => {
+  const fs = lg.parentElement, key = lg.textContent.trim();
+  if (S.collapsed && S.collapsed[key]) fs.classList.add('col');
+  lg.addEventListener('click', () => {
+    fs.classList.toggle('col');
+    S.collapsed = Object.assign({}, S.collapsed, { [key]: fs.classList.contains('col') }); save();
+  });
+});
 updateEnables();
 setMode(S.mode === 'camera' ? 'pointer' : S.mode);   // camera needs a click (permission + audio)
 if (S.midiOn) initMIDI();
