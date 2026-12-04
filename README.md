@@ -2,6 +2,8 @@
 
 **v1.0** — a playable theremin in a single HTML file.
 
+**Live:** https://droogia.github.io/virtual-theremin/
+
 Open `index.html` in Chrome or Edge (locally or via GitHub Pages) and play with the mouse, a pen tablet, a touchscreen or your hands in front of the webcam.
 
 ## Inputs
