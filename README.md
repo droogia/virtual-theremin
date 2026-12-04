@@ -1,6 +1,6 @@
 # Virtual Theremin
 
-**v1.0** — a playable theremin in a single HTML file.
+**v1.1** — a playable theremin in a single HTML file.
 
 **Live:** https://droogia.github.io/virtual-theremin/
 
@@ -30,13 +30,27 @@ a) **One Euro filter** on pitch and volume: removes jitter when the hand is stil
 
 b) **Linear note spacing**: every semitone has the same width (unlike a real theremin)
 
-c) **Soft pitch correction**
+c) **Continuous mode / soft pitch correction**
+   - *Continuous mode* (default on): no quantization at all, pure theremin glide
+   - untick it to enable the correction below
    - *Amount*: 0 % = pure theremin, 100 % = keyboard in the air
    - pulls toward the nearest scale note only while the hand is (nearly) still; movements faster than the *Glide threshold* stay free glides
    - *Retune speed*: how fast the pull acts
    - *Scale* and *Key* choose the target notes (also highlighted in the note grid)
 
 d) **Visual feedback**: note grid on the playing area, big note name with cents meter, 6-second pitch trail (green = played, amber = before correction)
+
+## Chord & drone
+
+a) **Chord mode**: three notes, the melody note is the root and the chord glides with it
+   - *Major* (4 + 3 semitones), *Minor* (3 + 4), or *Auto*: major or minor, whichever third fits the selected scale
+   - also sent over MIDI (three notes sharing the pitch bend)
+
+b) **Drone mode**: a sustained note (plus an optional fifth) under the melody
+   - *Drone note*: follows the key or a fixed note; *Drone octave*; *Add the fifth*
+   - Camera: the right (pitch) hand's **height** sets the drone volume, between the amber lines, up to *Drone level*; left–right still plays the melody
+   - Mouse / pen: the drone plays steadily at *Drone level*
+   - internal sound only (not sent over MIDI)
 
 ## Sound
 
@@ -62,4 +76,5 @@ Web MIDI: one note plus 14-bit pitch bend, so the glide is continuous on the syn
 
 ## Version history
 
+- **v1.1** — continuous mode checkbox, chord mode (major / minor / auto), drone mode controlled by the right hand's height.
 - **v1.0** — first release: mouse/pen/touch and webcam input, One Euro smoothing, soft pitch correction with scales, note grid, cents meter, pitch trail, theremin sound engine, MIDI out with pitch bend.

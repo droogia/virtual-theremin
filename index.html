@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Virtual Theremin v1.0</title>
+<title>Virtual Theremin v1.1</title>
 <style>
   :root {
     --g: #6dff3a;          /* acid green */
@@ -77,11 +77,13 @@
   .note { font-size: 14px; color: #7fbf6a; margin: 6px 0 0; }
   #stats { margin-top: 14px; font: 14px Consolas, monospace; color: #7fbf6a; white-space: pre-line; }
   .hidden { display: none !important; }
+  .row.dis { opacity: .35; }
+  #extra { font: 16px Consolas, monospace; color: var(--g2); min-height: 1.4em; margin-bottom: 4px; white-space: pre-line; }
 </style>
 </head>
 <body>
 <header>
-  <h1>VIRTUAL THEREMIN<span class="ver">v1.0</span></h1>
+  <h1>VIRTUAL THEREMIN<span class="ver">v1.1</span></h1>
   <div class="modes">
     <button id="mPointer">Mouse / Pen</button>
     <button id="mCamera">Camera</button>
@@ -104,6 +106,7 @@
       <div><div id="freq">— Hz</div><div id="cents">— cents</div></div>
     </div>
     <canvas id="meter"></canvas>
+    <div id="extra"></div>
 
     <fieldset>
       <legend>RANGE</legend>
@@ -113,9 +116,10 @@
 
     <fieldset>
       <legend>PITCH CORRECTION</legend>
-      <div class="row"><span>Amount</span><input type="range" data-k="corrAmount" min="0" max="100" step="1" data-unit="%"><output data-for="corrAmount"></output></div>
-      <div class="row"><span>Retune speed</span><input type="range" data-k="retuneMs" min="5" max="400" step="5" data-unit=" ms"><output data-for="retuneMs"></output></div>
-      <div class="row"><span>Glide threshold</span><input type="range" data-k="glideThr" min="1" max="40" step="0.5" data-unit=" st/s"><output data-for="glideThr"></output></div>
+      <div class="row chk"><label><input type="checkbox" data-k="continuous">Continuous mode (no quantization)</label></div>
+      <div class="row" data-dep="corr"><span>Amount</span><input type="range" data-k="corrAmount" min="0" max="100" step="1" data-unit="%"><output data-for="corrAmount"></output></div>
+      <div class="row" data-dep="corr"><span>Retune speed</span><input type="range" data-k="retuneMs" min="5" max="400" step="5" data-unit=" ms"><output data-for="retuneMs"></output></div>
+      <div class="row" data-dep="corr"><span>Glide threshold</span><input type="range" data-k="glideThr" min="1" max="40" step="0.5" data-unit=" st/s"><output data-for="glideThr"></output></div>
       <div class="row"><span>Scale</span><select data-k="scale">
         <option value="chromatic">Chromatic</option><option value="major">Major</option>
         <option value="minor">Natural minor</option><option value="harmonic">Harmonic minor</option>
@@ -124,6 +128,21 @@
       </select></div>
       <div class="row"><span>Key</span><select data-k="key" id="keySel"></select></div>
       <p class="note">Correction only pulls toward a note while your hand is (nearly) still; faster movements than the glide threshold stay free glides.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>CHORD &amp; DRONE</legend>
+      <div class="row chk"><label><input type="checkbox" data-k="chord">Chord mode (3 notes)</label></div>
+      <div class="row" data-dep="chord"><span>Chord type</span><select data-k="chordType">
+        <option value="major">Major (4 + 3)</option><option value="minor">Minor (3 + 4)</option>
+        <option value="auto">Auto (fits the scale)</option>
+      </select></div>
+      <div class="row chk"><label><input type="checkbox" data-k="drone">Drone mode</label></div>
+      <div class="row" data-dep="drone"><span>Drone note</span><select data-k="droneNote" id="droneNoteSel"></select></div>
+      <div class="row" data-dep="drone"><span>Drone octave</span><input type="range" data-k="droneOct" min="0" max="5" step="1"><output data-for="droneOct"></output></div>
+      <div class="row chk" data-dep="drone"><label><input type="checkbox" data-k="droneFifth">Add the fifth</label></div>
+      <div class="row" data-dep="drone"><span>Drone level</span><input type="range" data-k="droneLevel" min="0" max="100" step="1" data-unit="%"><output data-for="droneLevel"></output></div>
+      <p class="note">Chord: the melody note is the root; the chord glides with it. Drone: in Camera mode the right (pitch) hand's height sets the drone volume (between the amber lines, up to Drone level); with mouse/pen the drone plays steadily at Drone level.</p>
     </fieldset>
 
     <fieldset id="fsPointer">
@@ -201,10 +220,10 @@
 <script>
 'use strict';
 /* =====================================================================
-   Virtual Theremin v1.0 — single-file browser theremin
+   Virtual Theremin v1.1 — single-file browser theremin
    Inputs: mouse / pen / touch, webcam hand tracking (MediaPipe)
    ===================================================================== */
-const VERSION = 'v1.0';
+const VERSION = 'v1.1';
 const MP_BASE  = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0';
 const MP_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 const STORE_KEY = 'virtual-theremin-settings';
@@ -223,13 +242,15 @@ const SCALES = {
 
 const DEF = {
   mode: 'pointer', lowNote: 48, octaves: 3,
-  corrAmount: 0, retuneMs: 60, glideThr: 10, scale: 'chromatic', key: 0,
+  continuous: true, corrAmount: 70, retuneMs: 60, glideThr: 10, scale: 'chromatic', key: 0,
   pMinCut: 6, pBeta: 0.02, pGlide: 4, hoverPlay: false, penPressure: true,
   cMinCut: 1.2, cBeta: 0.3, cGlide: 18, trackPoint: 'palm',
   zoneL: 15, zoneR: 85, volTop: 25, volBottom: 80,
   swapHands: false, pinchMute: true, oneHand: false, oneHandVol: 80,
   wave: 'classic', drive: 15, bright: 70, voice: 30, vibDepth: 0, vibRate: 5.8,
   reverb: 25, delay: 0, master: 70,
+  chord: false, chordType: 'major',
+  drone: false, droneNote: 'key', droneOct: 2, droneFifth: true, droneLevel: 60,
   midiOn: false, midiOut: '', midiCh: 1, bendRange: 24, volCC: 11, internal: true,
 };
 
@@ -243,6 +264,14 @@ const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 const noteName = n => NOTE_NAMES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1);
 const scaleSet = () => new Set(SCALES[S.scale] || SCALES.chromatic);
 const inScale = (n, set) => set.has((((n - S.key) % 12) + 12) % 12);
+function chordIntervals(p) {
+  if (!S.chord) return [0, 0, 0];
+  let t = S.chordType;
+  if (t === 'auto') t = inScale(Math.round(p) + 4, scaleSet()) ? 'major' : 'minor';
+  return t === 'minor' ? [0, 3, 7] : [0, 4, 7];
+}
+const dronePC = () => S.droneNote === 'key' ? S.key : (+S.droneNote);
+const droneMidi = () => 12 * (S.droneOct + 1) + dronePC();
 const brightHz = () => 300 * Math.pow(2, S.bright / 100 * 5.3);
 
 /* ---------- status line ---------- */
@@ -273,15 +302,19 @@ class OneEuro {
 /* =====================================================================
    AUDIO
    ===================================================================== */
-let actx = null, osc, vib, vibGain, shaper, voiceF, lp, vca, master, revSend, conv, delSend, delayN, fb, limiter;
+let actx = null, osc, oscs = [], vgs = [], droneOscs = [], droneVG = [], droneLP, droneGain, vib, vibGain, shaper, voiceF, lp, vca, master, revSend, conv, delSend, delayN, fb, limiter;
 const waves = {};
 
 function ensureAudio() {
   if (!actx) {
     actx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
-    osc = actx.createOscillator();
+    for (let i = 0; i < 3; i++) {
+      const o = actx.createOscillator(), vg = actx.createGain();
+      vg.gain.value = i ? 0 : 1; o.connect(vg); oscs.push(o); vgs.push(vg);
+    }
+    osc = oscs[0];
     vib = actx.createOscillator(); vibGain = actx.createGain();
-    vib.connect(vibGain).connect(osc.detune);
+    vib.connect(vibGain); oscs.forEach(o => vibGain.connect(o.detune));
     shaper = actx.createWaveShaper(); shaper.oversample = '4x';
     voiceF = actx.createBiquadFilter(); voiceF.type = 'peaking'; voiceF.frequency.value = 1100; voiceF.Q.value = 1.4;
     lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.7;
@@ -294,7 +327,16 @@ function ensureAudio() {
     delSend = actx.createGain(); delayN = actx.createDelay(2); delayN.delayTime.value = 0.32;
     fb = actx.createGain(); fb.gain.value = 0.35;
 
-    osc.connect(shaper).connect(voiceF).connect(lp).connect(vca).connect(master);
+    vgs.forEach(v => v.connect(shaper));
+    shaper.connect(voiceF).connect(lp).connect(vca).connect(master);
+    // drone: independent of the melody gate
+    droneLP = actx.createBiquadFilter(); droneLP.type = 'lowpass'; droneLP.frequency.value = 1800; droneLP.Q.value = 0.7;
+    droneGain = actx.createGain(); droneGain.gain.value = 0;
+    for (let i = 0; i < 2; i++) {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.connect(g).connect(droneLP); droneOscs.push(o); droneVG.push(g);
+    }
+    droneLP.connect(droneGain).connect(master);
     master.connect(limiter);
     master.connect(revSend).connect(conv).connect(limiter);
     master.connect(delSend).connect(delayN).connect(limiter);
@@ -305,9 +347,10 @@ function ensureAudio() {
     waves.classic = mk([0, 1, 0.12, 0.06, 0.035, 0.02, 0.01]);
     waves.bright  = mk([0, 1, 0.35, 0.25, 0.18, 0.12, 0.09, 0.06, 0.04, 0.03, 0.02]);
 
-    ['wave','drive','bright','voice','vibDepth','vibRate','reverb','delay','master'].forEach(applySound);
-    osc.frequency.value = mtof(S.lowNote + 12);
-    osc.start(); vib.start();
+    ['wave','drive','bright','voice','vibDepth','vibRate','reverb','delay','master','chord','drone'].forEach(applySound);
+    oscs.forEach(o => { o.frequency.value = mtof(S.lowNote + 12); o.start(); });
+    droneOscs.forEach(o => o.start());
+    vib.start();
   }
   if (actx.state !== 'running') actx.resume();
   updateAudioBtn();
@@ -336,7 +379,15 @@ function applySound(k) {
   if (!actx) return;
   const t = actx.currentTime;
   switch (k) {
-    case 'wave':     if (waves[S.wave]) osc.setPeriodicWave(waves[S.wave]); else osc.type = S.wave; break;
+    case 'wave':     for (const o of [...oscs, ...droneOscs]) { if (waves[S.wave]) o.setPeriodicWave(waves[S.wave]); else o.type = S.wave; } break;
+    case 'chord': case 'chordType': {
+      const gs = S.chord ? [0.6, 0.5, 0.5] : [1, 0, 0];
+      vgs.forEach((v, i) => v.gain.setTargetAtTime(gs[i], t, 0.01)); break; }
+    case 'drone': case 'droneNote': case 'droneOct': case 'droneFifth': case 'key': {
+      const m = droneMidi();
+      droneOscs[0].frequency.setTargetAtTime(mtof(m), t, 0.03);
+      droneOscs[1].frequency.setTargetAtTime(mtof(m + 7), t, 0.03);
+      droneVG[0].gain.value = 1; droneVG[1].gain.setTargetAtTime(S.droneFifth ? 0.7 : 0, t, 0.03); break; }
     case 'drive':    shaper.curve = shaperCurve(S.drive / 100); break;
     case 'bright':   lp.frequency.setTargetAtTime(brightHz(), t, 0.02); break;
     case 'voice':    voiceF.gain.setTargetAtTime(S.voice / 100 * 12, t, 0.02); break;
@@ -358,19 +409,23 @@ $('audioBtn').onclick = () => {
   else { ensureAudio(); setTimeout(updateAudioBtn, 100); }
 };
 
-let lastFreq = 0, lastGain = -1;
+let lastFreq = 0, lastGain = -1, lastIv = '', lastDrone = -1;
 function audioStep(p, vol, active, starting) {
   if (!actx || actx.state !== 'running') return;
   const now = actx.currentTime, freq = mtof(p), isP = S.mode === 'pointer';
   const tc = Math.max(0.001, (isP ? S.pGlide : S.cGlide) / 1000);
   const internal = !(S.midiOn && !S.internal);
   const g = active && internal ? 0.85 * vol * vol : 0;
+  const iv = chordIntervals(p), ivKey = iv.join(',');
   if (starting) {
-    osc.frequency.cancelScheduledValues(now);
-    osc.frequency.setValueAtTime(freq, now); lastFreq = freq;
-  } else if (active && Math.abs(freq - lastFreq) > 1e-3) {
-    osc.frequency.setTargetAtTime(freq, now, tc); lastFreq = freq;
+    oscs.forEach((o, i) => { o.frequency.cancelScheduledValues(now); o.frequency.setValueAtTime(mtof(p + iv[i]), now); });
+    lastFreq = freq; lastIv = ivKey;
+  } else if (active && (Math.abs(freq - lastFreq) > 1e-3 || ivKey !== lastIv)) {
+    oscs.forEach((o, i) => o.frequency.setTargetAtTime(mtof(p + iv[i]), now, tc));
+    lastFreq = freq; lastIv = ivKey;
   }
+  const dl = S.drone ? Math.pow(S.droneLevel / 100, 2) * 0.6 * droneHand() : 0;
+  if (Math.abs(dl - lastDrone) > 1e-4) { droneGain.gain.setTargetAtTime(dl, now, 0.06); lastDrone = dl; }
   if (Math.abs(g - lastGain) > 1e-4) {
     const up = g > lastGain;
     const tcg = up ? (isP ? 0.004 : 0.012) : (active ? (isP ? 0.006 : 0.015) : 0.03);
@@ -381,7 +436,7 @@ function audioStep(p, vol, active, starting) {
 /* =====================================================================
    MIDI
    ===================================================================== */
-let midi = null, mout = null, midiNote = null, lastBend = -1, lastCC = -1;
+let midi = null, mout = null, midiNotes = [], midiRoot = null, midiKey = '', lastBend = -1, lastCC = -1;
 
 async function initMIDI() {
   if (midi) return true;
@@ -406,27 +461,28 @@ const ch = () => (S.midiCh - 1) & 15;
 function sendBend(v) { if (v !== lastBend) { msend([0xE0 | ch(), v & 127, (v >> 7) & 127]); lastBend = v; } }
 function bendFor(diff) { return Math.max(0, Math.min(16383, Math.round(8192 + diff / S.bendRange * 8191))); }
 function midiAllOff() {
-  if (midiNote !== null) msend([0x80 | ch(), midiNote, 0]);
-  midiNote = null;
+  midiNotes.forEach(n => msend([0x80 | ch(), n, 0]));
+  midiNotes = []; midiRoot = null; midiKey = '';
   msend([0xB0 | ch(), 123, 0]);
 }
 function midiStep(p, vol, active) {
-  if (!S.midiOn || !mout) { if (midiNote !== null) midiAllOff(); return; }
+  if (!S.midiOn || !mout) { if (midiNotes.length) midiAllOff(); return; }
   if (active && vol > 0.01) {
     const vel = Math.max(1, Math.round(30 + vol * 97));
-    if (midiNote === null) {
-      midiNote = Math.max(0, Math.min(127, Math.round(p)));
-      lastBend = -1; sendBend(bendFor(p - midiNote));
-      msend([0x90 | ch(), midiNote, vel]);
-    } else if (Math.abs(p - midiNote) > S.bendRange - 0.5) {
-      const nn = Math.max(0, Math.min(127, Math.round(p))), old = midiNote;
-      sendBend(bendFor(p - nn));
-      msend([0x90 | ch(), nn, vel]); msend([0x80 | ch(), old, 0]);   // legato retrigger
-      midiNote = nn;
-    } else sendBend(bendFor(p - midiNote));
+    const iv = S.chord ? chordIntervals(p) : [0], key = iv.join(',');
+    if (midiRoot === null || Math.abs(p - midiRoot) > S.bendRange - 0.5 || key !== midiKey) {
+      const nr = Math.max(0, Math.min(127, Math.round(p))), old = midiNotes;
+      const nw = iv.map(i => Math.min(127, nr + i));
+      if (midiRoot === null) lastBend = -1;
+      sendBend(bendFor(p - nr));
+      nw.forEach(n => { if (!old.includes(n)) msend([0x90 | ch(), n, vel]); });   // legato: new notes first
+      old.forEach(n => { if (!nw.includes(n)) msend([0x80 | ch(), n, 0]); });
+      midiNotes = nw; midiRoot = nr; midiKey = key;
+    } else sendBend(bendFor(p - midiRoot));
     if (+S.volCC) { const v = Math.round(vol * 127); if (v !== lastCC) { msend([0xB0 | ch(), +S.volCC, v]); lastCC = v; } }
-  } else if (midiNote !== null) {
-    msend([0x80 | ch(), midiNote, 0]); midiNote = null;
+  } else if (midiNotes.length) {
+    midiNotes.forEach(n => msend([0x80 | ch(), n, 0]));
+    midiNotes = []; midiRoot = null; midiKey = '';
   }
 }
 $('rpnBtn').onclick = () => {
@@ -471,7 +527,7 @@ playC.addEventListener('contextmenu', e => e.preventDefault());
 /* =====================================================================
    INPUT: CAMERA (MediaPipe Hand Landmarker)
    ===================================================================== */
-const cam = { on: false, stream: null, lm: null, hasPitch: false, hasVol: false, u: 0.5, vol: 0,
+const cam = { on: false, stream: null, lm: null, hasPitch: false, hasVol: false, u: 0.5, vol: 0, droneLvl: 0,
               muted: false, pitchX: 0.5, pitchH: null, volH: null, frames: 0, fps: 0, inf: 0, delegate: '' };
 let landmarker = null, camLoading = false;
 
@@ -547,7 +603,9 @@ function interpretHands(hands) {
   }
   cam.lm = info; cam.pitchH = pitch; cam.volH = volh;
   cam.hasPitch = !!pitch; cam.hasVol = !!volh;
+  const vt0 = S.volTop / 100, vb0 = S.volBottom / 100;
   if (pitch) {
+    cam.droneLvl = Math.abs(vb0 - vt0) < 1e-3 ? 0 : clamp01((vb0 - pitch.palmY) / (vb0 - vt0));
     cam.pitchX = pitch.mx;
     const zl = S.zoneL / 100, zr = S.zoneR / 100;
     cam.u = Math.abs(zr - zl) < 1e-3 ? 0.5 : (pitch.mx - zl) / (zr - zl);
@@ -594,6 +652,11 @@ function nearestScale(p) {
   return best;
 }
 
+function droneHand() {
+  if (S.mode === 'pointer') return 1;
+  return cam.on && cam.hasPitch ? cam.droneLvl : 0;
+}
+
 function readInput() {
   if (S.mode === 'pointer') {
     const active = ptr.inside && (ptr.down || S.hoverPlay);
@@ -618,7 +681,8 @@ function step(t) {
   const vel = Math.abs(pF.dx);
   const still = 1 - Math.min(1, vel / S.glideThr);
   const goal = (S.corrAmount / 100) * still * still;
-  if (starting) cf = S.corrAmount / 100;
+  if (S.continuous) cf = 0;
+  else if (starting) cf = S.corrAmount / 100;
   else if (dt > 0) cf += (goal - cf) * (1 - Math.exp(-dt / Math.max(0.001, S.retuneMs / 1000)));
   const p = f + (nearestScale(f) - f) * cf;
 
@@ -731,6 +795,14 @@ function drawPlay() {
   const vm = S.oneHand ? S.oneHandVol / 100 : cur.vol;
   g.fillStyle = 'rgba(255,179,71,.25)'; g.fillRect(r.x + 2, r.y, 12, r.h);
   g.fillStyle = cam.muted ? '#7a4a10' : '#ffb347'; g.fillRect(r.x + 2, r.y + r.h * (1 - vm), 12, r.h * vm);
+  // drone meter (right edge)
+  if (S.drone) {
+    const dm = droneHand();
+    g.fillStyle = 'rgba(109,255,58,.2)'; g.fillRect(r.x + r.w - 14, r.y, 12, r.h);
+    g.fillStyle = '#6dff3a'; g.fillRect(r.x + r.w - 14, r.y + r.h * (1 - dm), 12, r.h * dm);
+    g.textAlign = 'right'; g.textBaseline = 'top'; g.font = 'bold 16px Consolas, monospace';
+    g.fillText('drone', r.x + r.w - 20, r.y + 6);
+  }
   // hands
   if (cam.lm) for (const h of cam.lm) {
     const isP = h === cam.pitchH, isV = h === cam.volH;
@@ -780,6 +852,23 @@ function drawTrail(now) {
     g.lineWidth = 1.5 + 4 * b.v;
     g.beginPath(); g.moveTo(xOf(a.t), yOf(a.p)); g.lineTo(xOf(b.t), yOf(b.p)); g.stroke();
   }
+  if (S.chord) {   // upper chord voices, thin
+    g.strokeStyle = 'rgba(109,255,58,.45)'; g.lineWidth = 1.5;
+    for (const k of [1, 2]) {
+      g.beginPath(); let o = false;
+      for (const s2 of trail) {
+        if (!s2.a || !s2.iv) { o = false; continue; }
+        const x = xOf(s2.t), y = yOf(s2.p + s2.iv[k]);
+        if (o) g.lineTo(x, y); else { g.moveTo(x, y); o = true; }
+      }
+      g.stroke();
+    }
+  }
+  if (S.drone) {   // drone line
+    const dm = droneMidi(), dy = yOf(dm);
+    if (dm >= lo && dm <= lo + N) { g.strokeStyle = 'rgba(255,179,71,.5)'; g.setLineDash([10, 6]); g.lineWidth = 2;
+      g.beginPath(); g.moveTo(L, dy); g.lineTo(W, dy); g.stroke(); g.setLineDash([]); }
+  }
   g.fillStyle = '#58b83c'; g.textAlign = 'right'; g.textBaseline = 'top';
   g.fillText('green = played   amber = before correction', W - 8, 6);
 }
@@ -797,6 +886,17 @@ function drawReadout() {
     g.beginPath(); g.moveTo(x, c === 0 ? 2 : 10); g.lineTo(x, H - 18); g.stroke();
     if (c % 25 === 0 || c === 0) { g.fillStyle = '#58b83c'; g.fillText((c > 0 ? '+' : '') + c, x, H - 1); }
   }
+  const ex = [];
+  if (S.chord && cur.active) {
+    const r0 = Math.round(cur.p), iv = chordIntervals(cur.p);
+    ex.push('Chord: ' + NOTE_NAMES[((r0 % 12) + 12) % 12] + (iv[1] === 3 ? ' minor' : ' major') +
+            '  (' + iv.map(i => NOTE_NAMES[(((r0 + i) % 12) + 12) % 12]).join(' ') + ')');
+  }
+  if (S.drone) {
+    const dm = droneMidi();
+    ex.push('Drone: ' + noteName(dm) + (S.droneFifth ? ' + ' + noteName(dm + 7) : '') + '  ' + Math.round(droneHand() * S.droneLevel) + '%');
+  }
+  const exT = ex.join('\n'); if ($('extra').textContent !== exT) $('extra').textContent = exT;
   if (cur.active) {
     const n = Math.round(cur.p), c = (cur.p - n) * 100;
     noteEl.textContent = noteName(n); noteEl.className = '';
@@ -835,7 +935,7 @@ function setMsg(t) { $('msg').textContent = t; $('msg').style.whiteSpace = 'pre-
 /* main loop */
 function frame(now) {
   step(now);
-  trail.push({ t: now, f: cur.f, p: cur.p, v: cur.vol, a: cur.active });
+  trail.push({ t: now, f: cur.f, p: cur.p, v: cur.vol, a: cur.active, iv: S.chord ? chordIntervals(cur.p) : null });
   while (trail.length && now - trail[0].t > TRAIL_MS) trail.shift();
   drawPlay(); drawTrail(now); drawReadout(); updateStats(now);
   if (!$('msg').textContent || $('msg').dataset.auto) {
@@ -852,6 +952,8 @@ function frame(now) {
 function populateSelects() {
   const ln = $('lowNoteSel');
   for (let n = 24; n <= 72; n++) { const o = document.createElement('option'); o.value = n; o.textContent = noteName(n); ln.appendChild(o); }
+  const dn = $('droneNoteSel');
+  dn.innerHTML = '<option value="key">Follow key</option>' + NOTE_NAMES.map((nm, i) => `<option value="${i}">${nm}</option>`).join('');
   const ks = $('keySel');
   NOTE_NAMES.forEach((nm, i) => { const o = document.createElement('option'); o.value = i; o.textContent = nm; ks.appendChild(o); });
   fillMidiOuts();
@@ -859,6 +961,7 @@ function populateSelects() {
 
 function fmt(k, v) {
   if (k === 'bright') return Math.round(brightHz()) + ' Hz';
+  if (k === 'droneOct') return noteName(droneMidi());
   const el = document.querySelector(`[data-k="${k}"]`);
   return (Math.round(v * 100) / 100) + ((el && el.dataset.unit) || '');
 }
@@ -869,8 +972,18 @@ function syncUI(k) {
   showVal(k);
 }
 
+function updateEnables() {
+  const dep = { corr: !S.continuous, chord: S.chord, drone: S.drone };
+  document.querySelectorAll('[data-dep]').forEach(row => {
+    const on = dep[row.dataset.dep];
+    row.classList.toggle('dis', !on);
+    row.querySelectorAll('input,select').forEach(el => el.disabled = !on);
+  });
+}
+
 function onSetting(k) {
   applySound(k);
+  updateEnables();
   if (k === 'midiOn') { if (S.midiOn) initMIDI(); else midiAllOff(); }
   if (k === 'midiOut') { midiAllOff(); mout = midi ? midi.outputs.get(S.midiOut) || null : null; }
   if (k === 'midiCh') { /* switch channel cleanly */ }
@@ -886,8 +999,8 @@ function bindUI() {
       if (el.type === 'checkbox') v = el.checked;
       else if (typeof DEF[k] === 'number') v = parseFloat(el.value);
       else v = el.value;
-      if (k === 'midiCh' && midiNote !== null) midiAllOff();
-      S[k] = v; showVal(k); onSetting(k); save();
+      if (k === 'midiCh' && midiNotes.length) midiAllOff();
+      S[k] = v; showVal(k); showVal('droneOct'); onSetting(k); save();
     });
   });
 }
@@ -910,6 +1023,7 @@ $('mCamera').onclick = () => setMode('camera');
 
 populateSelects();
 bindUI();
+updateEnables();
 setMode(S.mode === 'camera' ? 'pointer' : S.mode);   // camera needs a click (permission + audio)
 if (S.midiOn) initMIDI();
 document.title = 'Virtual Theremin ' + VERSION;
